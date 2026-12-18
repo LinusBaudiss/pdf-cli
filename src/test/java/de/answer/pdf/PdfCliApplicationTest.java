@@ -22,6 +22,31 @@ class PdfCliApplicationTest {
     Path directory;
 
     @Test
+    void forceCannotOverwriteInput() throws IOException {
+        createPdf("input.pdf", 4);
+        assertThatIOException().isThrownBy(() ->
+                new PdfCliApplication(directory).run("input.pdf", "input.pdf", "--force"));
+        assertPages("input.pdf", 1, 2, 3, 4);
+    }
+
+    @Test
+    void forceReplacesExistingOutput() throws IOException {
+        createPdf("scan.pdf", 4);
+        Files.writeString(directory.resolve("result.pdf"), "old");
+        new PdfCliApplication(directory).run("--force", "scan.pdf", "result.pdf");
+        assertPages("result.pdf", 1, 3, 2, 4);
+    }
+
+    @Test
+    void rejectsExtraArgumentsBeforeReadingDefaults() throws IOException {
+        createPdf("input.pdf", 4);
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> new PdfCliApplication(directory).run("a", "b", "c"))
+                .withMessageContaining("Usage");
+        assertThat(directory.resolve("output.pdf")).doesNotExist();
+    }
+
+    @Test
     void interleavesAllFiftyPairs() throws IOException {
         createPdf("scan.pdf", 100);
         new PdfCliApplication(directory).run("scan.pdf", "result.pdf");

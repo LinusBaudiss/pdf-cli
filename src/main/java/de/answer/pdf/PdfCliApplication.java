@@ -41,20 +41,25 @@ public class PdfCliApplication implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws IOException {
-        for (int i = 0; i < args.length; ++i) {
-            log.info("args[{}]: {}", i, args[i]);
+        var paths = new java.util.ArrayList<String>();
+        boolean force = false;
+        for (String arg : args) {
+            if ("--force".equals(arg) && !force) {
+                force = true;
+            } else if (arg.startsWith("--") || paths.size() == 2) {
+                throw new IllegalArgumentException("Usage: pdf-cli [--force] [input.pdf [output.pdf]]");
+            } else {
+                paths.add(arg);
+            }
         }
 
-        String inPdf = INPUT_PDF;
-        String outPdf = OUTPUT_PDF;
-        if (args.length == 1) {
-            inPdf = args[0];
-        } else if (args.length == 2) {
-            inPdf = args[0];
-            outPdf = args[1];
-        }
-
+        String inPdf = paths.isEmpty() ? INPUT_PDF : paths.getFirst();
+        String outPdf = paths.size() < 2 ? OUTPUT_PDF : paths.getLast();
         Path inPdfPath = workingDirectory.resolve(inPdf);
+        Path output = workingDirectory.resolve(outPdf);
+        if (Files.exists(output) && Files.isSameFile(inPdfPath, output)) {
+            throw new IOException("Input and output must be different files");
+        }
         PDDocument document;
         if (Files.exists(inPdfPath)) {
             log.info("loading in-pdf: {}", inPdf);
@@ -105,10 +110,8 @@ public class PdfCliApplication implements CommandLineRunner {
 
                 for (PDDocument splitDocument : splitDocuments) {
 
-                    Path outPdfPath = workingDirectory.resolve(outPdf);
-                    try (splitDocument; var output = Files.newOutputStream(outPdfPath,
-                            java.nio.file.StandardOpenOption.CREATE_NEW)) {
-                        splitDocument.save(output);
+                    try (splitDocument) {
+                        save(splitDocument, output, force);
                     }
                 }
 
@@ -117,6 +120,23 @@ public class PdfCliApplication implements CommandLineRunner {
             log.info("in-pdf has to few pages: {}", pageCount);
             document.close();
             log.info(TERMINATING_PROGRAM);
+        }
+    }
+
+    private static void save(PDDocument document, Path output, boolean force) throws IOException {
+        if (!force) {
+            try (var stream = Files.newOutputStream(output, java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                document.save(stream);
+            }
+            return;
+        }
+
+        Path staged = Files.createTempFile(output.toAbsolutePath().getParent(), ".pdf-cli-", ".pdf");
+        try {
+            document.save(staged.toFile());
+            Files.move(staged, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
         }
     }
 }
