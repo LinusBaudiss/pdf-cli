@@ -22,6 +22,15 @@ class PdfCliApplicationTest {
     Path directory;
 
     @Test
+    void leavesUnrelatedFilesInWorkingDirectoryUntouched() throws IOException {
+        createPdf("input.pdf", 4);
+        Path unrelated = Files.writeString(directory.resolve("shuffled_to_split.pdf"), "original");
+        new PdfCliApplication(directory).run();
+        assertThat(unrelated).hasContent("original");
+        assertPages("output.pdf", 1, 3, 2, 4);
+    }
+
+    @Test
     void interleavesThreePages() throws IOException {
         createPdf("input.pdf", 3);
         new PdfCliApplication(directory).run();

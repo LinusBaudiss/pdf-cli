@@ -20,7 +20,6 @@ public class PdfCliApplication implements CommandLineRunner {
 
     private static final String INPUT_PDF = "input.pdf";
     private static final String OUTPUT_PDF = "output.pdf";
-    private static final String SHUFFLED_TO_SPLIT_PDF = "shuffled_to_split.pdf";
     private static final String TERMINATING_PROGRAM = "terminating program!";
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(PdfCliApplication.class);
 
@@ -56,7 +55,6 @@ public class PdfCliApplication implements CommandLineRunner {
         }
 
         Path inPdfPath = workingDirectory.resolve(inPdf);
-        Path shuffledPdf = workingDirectory.resolve(SHUFFLED_TO_SPLIT_PDF);
         PDDocument document;
         if (Files.exists(inPdfPath)) {
             log.info("loading in-pdf: {}", inPdf);
@@ -94,37 +92,27 @@ public class PdfCliApplication implements CommandLineRunner {
                 log.info(TERMINATING_PROGRAM);
                 document.close();
                 return;
-            } else {
-                log.info("number-of-pages-after-shuffle: {}", numberOfPagesAfterShuffle);
-                log.info("saving shuffled pdf with name: {}", shuffledPdf);
-                document.save(shuffledPdf.toFile());
-                document.close();
             }
 
-            log.info("loading pdf to split with name {}", shuffledPdf);
-            PDDocument rDocument = Loader.loadPDF(shuffledPdf.toFile());
+            try (document) {
+                Splitter splitter = new Splitter();
+                splitter.setStartPage(1);
+                splitter.setEndPage(pageCount);
+                splitter.setSplitAtPage(pageCount + 1);
+                log.info("splitting pdf...");
+                List<PDDocument> splitDocuments = splitter.split(document);
+                log.info("done splitting!");
 
-            Splitter splitter = new Splitter();
-            splitter.setStartPage(1);
-            splitter.setEndPage(pageCount);
-            splitter.setSplitAtPage(pageCount + 1);
-            log.info("splitting pdf...");
-            List<PDDocument> splitDocuments = splitter.split(rDocument);
-            log.info("done splitting!");
+                for (PDDocument splitDocument : splitDocuments) {
 
-            for (PDDocument splitDocument : splitDocuments) {
-
-                Path outPdfPath = workingDirectory.resolve(outPdf);
-                try (splitDocument; var output = Files.newOutputStream(outPdfPath,
-                        java.nio.file.StandardOpenOption.CREATE_NEW)) {
-                    splitDocument.save(output);
+                    Path outPdfPath = workingDirectory.resolve(outPdf);
+                    try (splitDocument; var output = Files.newOutputStream(outPdfPath,
+                            java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                        splitDocument.save(output);
+                    }
                 }
+
             }
-
-            rDocument.close();
-
-            log.info("deleting shuffled pdf with name {}", shuffledPdf);
-            Files.delete(shuffledPdf);
         } else {
             log.info("in-pdf has to few pages: {}", pageCount);
             document.close();
