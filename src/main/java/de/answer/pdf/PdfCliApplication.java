@@ -1,7 +1,7 @@
 package de.answer.pdf;
 
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.multipdf.Splitter;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageTree;
@@ -13,7 +13,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.ArrayList;
 
 @SpringBootApplication
 public class PdfCliApplication implements CommandLineRunner {
@@ -41,7 +41,7 @@ public class PdfCliApplication implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws IOException {
-        var paths = new java.util.ArrayList<String>();
+        var paths = new ArrayList<String>();
         boolean force = false;
         for (String arg : args) {
             if ("--force".equals(arg) && !force) {
@@ -60,67 +60,39 @@ public class PdfCliApplication implements CommandLineRunner {
         if (Files.exists(output) && Files.isSameFile(inPdfPath, output)) {
             throw new IOException("Input and output must be different files");
         }
-        PDDocument document;
-        if (Files.exists(inPdfPath)) {
-            log.info("loading in-pdf: {}", inPdf);
-            document = Loader.loadPDF(inPdfPath.toFile());
-        } else {
-            log.info("in-pdf does not exist!");
-            log.info(TERMINATING_PROGRAM);
+        if (!Files.exists(inPdfPath)) {
+            log.error("Missing input: {}", inPdfPath);
             return;
         }
-
-        int pageCount = document.getNumberOfPages();
-        log.info("page-count: {}", pageCount);
-        PDPageTree pages = document.getDocumentCatalog().getPages();
-        if (pages.getCount() > 0) {
-            int pageCountDividedByTwo = pageCount / 2;
-            log.info("page-count-divided-by-two: {}", pageCountDividedByTwo);
-            int i = 0;
-            log.info("shuffling pages...");
-            while (i < 2 * pageCountDividedByTwo) {
-                int stableIndex = i;
-                int moveIndex = stableIndex + pageCount - pageCountDividedByTwo;
-                PDPage movePage = pages.get(moveIndex);
-                PDPage stablePage = pages.get(stableIndex);
-                pages.insertAfter(movePage, stablePage);
-                i += 2;
-            }
-            log.info("done shuffling!");
-
-            //fail check
-            int numberOfPagesAfterShuffle = document.getNumberOfPages();
-            int expectedNumberOfPagesAfterShuffle = pageCount + pageCountDividedByTwo;
-            if (numberOfPagesAfterShuffle != expectedNumberOfPagesAfterShuffle) {
-                log.info("number-of-pages-after-shuffle {} not equal expected-number-of-pages-after-shuffle {}!",
-                        numberOfPagesAfterShuffle, expectedNumberOfPagesAfterShuffle);
-                log.info(TERMINATING_PROGRAM);
-                document.close();
+        try (PDDocument document = Loader.loadPDF(inPdfPath.toFile())) {
+            if (document.getNumberOfPages() == 0) {
                 return;
             }
-
-            try (document) {
-                Splitter splitter = new Splitter();
-                splitter.setStartPage(1);
-                splitter.setEndPage(pageCount);
-                splitter.setSplitAtPage(pageCount + 1);
-                log.info("splitting pdf...");
-                List<PDDocument> splitDocuments = splitter.split(document);
-                log.info("done splitting!");
-
-                for (PDDocument splitDocument : splitDocuments) {
-
-                    try (splitDocument) {
-                        save(splitDocument, output, force);
-                    }
-                }
-
-            }
-        } else {
-            log.info("in-pdf has to few pages: {}", pageCount);
-            document.close();
-            log.info(TERMINATING_PROGRAM);
+            interleave(document);
+            save(document, output, force);
         }
+    }
+
+    private static void interleave(PDDocument document) {
+        var pages = new ArrayList<PDPage>(document.getNumberOfPages());
+        for (PDPage page : document.getPages()) {
+            // Preserve inherited attributes before changing the page's parent.
+            page.setResources(page.getResources());
+            page.setMediaBox(page.getMediaBox());
+            page.setCropBox(page.getCropBox());
+            page.setRotation(page.getRotation());
+            pages.add(page);
+        }
+
+        int middle = (pages.size() + 1) / 2;
+        PDPageTree ordered = new PDPageTree();
+        for (int i = 0; i < middle; i++) {
+            ordered.add(pages.get(i));
+            if (middle + i < pages.size()) {
+                ordered.add(pages.get(middle + i));
+            }
+        }
+        document.getDocumentCatalog().getCOSObject().setItem(COSName.PAGES, ordered);
     }
 
     private static void save(PDDocument document, Path output, boolean force) throws IOException {

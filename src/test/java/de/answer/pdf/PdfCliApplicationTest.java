@@ -1,6 +1,8 @@
 package de.answer.pdf;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -161,30 +163,29 @@ class PdfCliApplicationTest {
     }
 
     @Test
-    void abortsIfPageCountAfterInsertionIsUnexpected() throws IOException {
-        Path input = Files.createFile(directory.resolve("input.pdf"));
-        try (PDDocument document = spy(new PDDocument())) {
-            for (int i = 0; i < 4; i++) {
-                document.addPage(new PDPage());
-            }
-            doReturn(4, 5).when(document).getNumberOfPages();
-            try (var loader = mockStatic(Loader.class)) {
-                loader.when(() -> Loader.loadPDF(input.toFile())).thenReturn(document);
-
-                new PdfCliApplication(directory).run();
-
-                verify(document).close();
-                assertThat(directory.resolve("output.pdf")).doesNotExist();
-                assertThat(directory.resolve("shuffled_to_split.pdf")).doesNotExist();
-            }
+    void bookmarkStillPointsToMovedPage() throws IOException {
+        createPdf("input.pdf", 4);
+        new PdfCliApplication(directory).run();
+        try (PDDocument result = Loader.loadPDF(directory.resolve("output.pdf").toFile())) {
+            var outline = result.getDocumentCatalog().getDocumentOutline();
+            assertThat(outline).isNotNull();
+            assertThat(outline.getFirstChild().findDestinationPage(result)).isEqualTo(result.getPage(1));
         }
     }
 
-    // Encode the original page number in its width so it survives saving and splitting.
+    // Encode the original page number in its width so it survives reordering.
     private void createPdf(String name, int count) throws IOException {
         try (PDDocument document = new PDDocument()) {
             for (int i = 1; i <= count; i++) {
                 document.addPage(new PDPage(new PDRectangle(500 + i, 700)));
+            }
+            if (count == 4) {
+                var outline = new PDDocumentOutline();
+                var item = new PDOutlineItem();
+                item.setTitle("Third page");
+                item.setDestination(document.getPage(2));
+                outline.addLast(item);
+                document.getDocumentCatalog().setDocumentOutline(outline);
             }
             document.save(directory.resolve(name).toFile());
         }
