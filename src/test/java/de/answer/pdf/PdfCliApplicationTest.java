@@ -22,6 +22,19 @@ class PdfCliApplicationTest {
     Path directory;
 
     @Test
+    void interleavesAllFiftyPairs() throws IOException {
+        createPdf("scan.pdf", 100);
+        new PdfCliApplication(directory).run("scan.pdf", "result.pdf");
+
+        int[] expected = new int[100];
+        for (int i = 0; i < 50; i++) {
+            expected[2 * i] = i + 1;
+            expected[2 * i + 1] = i + 51;
+        }
+        assertPages("result.pdf", expected);
+    }
+
+    @Test
     void leavesUnrelatedFilesInWorkingDirectoryUntouched() throws IOException {
         createPdf("input.pdf", 4);
         Path unrelated = Files.writeString(directory.resolve("shuffled_to_split.pdf"), "original");
