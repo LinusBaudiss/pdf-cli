@@ -5,23 +5,16 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageTree;
-import org.slf4j.Logger;
-import org.springframework.boot.CommandLineRunner;
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 
-@SpringBootApplication
-public class PdfCliApplication implements CommandLineRunner {
+public class PdfCliApplication {
 
     private static final String INPUT_PDF = "input.pdf";
     private static final String OUTPUT_PDF = "output.pdf";
-    private static final String TERMINATING_PROGRAM = "terminating program!";
-    private static final Logger log = org.slf4j.LoggerFactory.getLogger(PdfCliApplication.class);
 
     private final Path workingDirectory;
 
@@ -34,12 +27,20 @@ public class PdfCliApplication implements CommandLineRunner {
     }
 
     public static void main(String[] args) {
-        log.info("STARTING THE APPLICATION");
-        SpringApplication.run(PdfCliApplication.class, args);
-        log.info("APPLICATION FINISHED");
+        try {
+            new PdfCliApplication().run(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+        } catch (java.nio.file.FileAlreadyExistsException e) {
+            System.err.println("Output already exists: " + e.getFile() + ". Use --force to replace it.");
+            System.exit(1);
+        } catch (IOException e) {
+            System.err.println("PDF error: " + e.getMessage());
+            System.exit(1);
+        }
     }
 
-    @Override
     public void run(String... args) throws IOException {
         var paths = new ArrayList<String>();
         boolean force = false;
@@ -61,7 +62,7 @@ public class PdfCliApplication implements CommandLineRunner {
             throw new IOException("Input and output must be different files");
         }
         if (!Files.exists(inPdfPath)) {
-            log.error("Missing input: {}", inPdfPath);
+            System.err.println("Missing input: " + inPdfPath);
             return;
         }
         try (PDDocument document = Loader.loadPDF(inPdfPath.toFile())) {

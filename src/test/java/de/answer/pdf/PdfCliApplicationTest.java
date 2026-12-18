@@ -8,7 +8,6 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.SpringApplication;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIOException;
-import static org.mockito.Mockito.*;
 
 class PdfCliApplicationTest {
 
@@ -107,12 +105,13 @@ class PdfCliApplicationTest {
     }
 
     @Test
-    void mainPassesArgumentsToSpring() {
-        String[] args = {"source.pdf", "result.pdf"};
-        try (var spring = mockStatic(SpringApplication.class)) {
-            PdfCliApplication.main(args);
-            spring.verify(() -> SpringApplication.run(PdfCliApplication.class, args));
-        }
+    void mainRunsWithoutSpring() throws Exception {
+        assertThat(getClass().getClassLoader().getResource("org/springframework/boot/SpringApplication.class"))
+                .isNull();
+        createPdf("source.pdf", 4);
+        PdfCliApplication.main(new String[] {directory.resolve("source.pdf").toString(),
+                directory.resolve("result.pdf").toString()});
+        assertPages("result.pdf", 1, 3, 2, 4);
     }
 
     @Test
