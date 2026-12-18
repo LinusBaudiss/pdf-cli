@@ -70,8 +70,7 @@ public class PdfCliApplication implements CommandLineRunner {
         int pageCount = document.getNumberOfPages();
         log.info("page-count: {}", pageCount);
         PDPageTree pages = document.getDocumentCatalog().getPages();
-        if (pages.getCount() >= 4) {
-            log.info("more than 3 page found - starting to shuffle!");
+        if (pages.getCount() > 0) {
             int pageCountDividedByTwo = pageCount / 2;
             log.info("page-count-divided-by-two: {}", pageCountDividedByTwo);
             int i = 0;

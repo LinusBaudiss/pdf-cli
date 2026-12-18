@@ -6,8 +6,6 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 
 import java.io.IOException;
@@ -22,6 +20,27 @@ class PdfCliApplicationTest {
 
     @TempDir
     Path directory;
+
+    @Test
+    void interleavesThreePages() throws IOException {
+        createPdf("input.pdf", 3);
+        new PdfCliApplication(directory).run();
+        assertPages("output.pdf", 1, 3, 2);
+    }
+
+    @Test
+    void keepsTwoPages() throws IOException {
+        createPdf("input.pdf", 2);
+        new PdfCliApplication(directory).run();
+        assertPages("output.pdf", 1, 2);
+    }
+
+    @Test
+    void keepsSinglePage() throws IOException {
+        createPdf("input.pdf", 1);
+        new PdfCliApplication(directory).run();
+        assertPages("output.pdf", 1);
+    }
 
     @Test
     void interleavesOddPages() throws IOException {
