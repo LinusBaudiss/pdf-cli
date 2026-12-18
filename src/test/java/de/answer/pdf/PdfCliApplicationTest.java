@@ -1,0 +1,133 @@
+package de.answer.pdf;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.SpringApplication;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIOException;
+import static org.mockito.Mockito.*;
+
+class PdfCliApplicationTest {
+
+    @TempDir
+    Path directory;
+
+    @Test
+    void mainPassesArgumentsToSpring() {
+        String[] args = {"source.pdf", "result.pdf"};
+        try (var spring = mockStatic(SpringApplication.class)) {
+            PdfCliApplication.main(args);
+            spring.verify(() -> SpringApplication.run(PdfCliApplication.class, args));
+        }
+    }
+
+    @Test
+    void interleavesBothHalvesUsingDefaultNames() throws IOException {
+        createPdf("input.pdf", 6);
+
+        new PdfCliApplication(directory).run();
+
+        assertPages("output.pdf", 1, 4, 2, 5, 3, 6);
+        assertPages("input.pdf", 1, 2, 3, 4, 5, 6);
+        assertThat(directory.resolve("shuffled_to_split.pdf")).doesNotExist();
+    }
+
+    @Test
+    void singleArgumentUsesDefaultOutput() throws IOException {
+        createPdf("scan.pdf", 4);
+
+        new PdfCliApplication(directory).run("scan.pdf");
+
+        assertPages("output.pdf", 1, 3, 2, 4);
+    }
+
+    @Test
+    void replacesExistingOutputAtExplicitPath() throws IOException {
+        createPdf("source.pdf", 4);
+        Path output = Files.writeString(directory.resolve("result.pdf"), "old");
+
+        new PdfCliApplication(directory).run("source.pdf", output.toString());
+
+        assertPages("result.pdf", 1, 3, 2, 4);
+        assertThat(directory.resolve("output.pdf")).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 5})
+    void rejectsShortOrOddDocumentsWithoutReplacingOutput(int count) throws IOException {
+        createPdf("input.pdf", count);
+        Path output = Files.writeString(directory.resolve("output.pdf"), "original");
+
+        new PdfCliApplication(directory).run();
+
+        assertThat(output).hasContent("original");
+        assertThat(directory.resolve("shuffled_to_split.pdf")).doesNotExist();
+    }
+
+    @Test
+    void missingInputCreatesNoFiles() throws IOException {
+        new PdfCliApplication(directory).run("missing.pdf");
+
+        assertThat(directory).isEmptyDirectory();
+    }
+
+    @Test
+    void propagatesInvalidPdfError() throws IOException {
+        Files.writeString(directory.resolve("input.pdf"), "invalid");
+
+        assertThatIOException().isThrownBy(() -> new PdfCliApplication(directory).run());
+        assertThat(directory.resolve("output.pdf")).doesNotExist();
+    }
+
+    @Test
+    void abortsIfPageCountAfterInsertionIsUnexpected() throws IOException {
+        Path input = Files.createFile(directory.resolve("input.pdf"));
+        try (PDDocument document = spy(new PDDocument())) {
+            for (int i = 0; i < 4; i++) {
+                document.addPage(new PDPage());
+            }
+            doReturn(4, 5).when(document).getNumberOfPages();
+            try (var loader = mockStatic(Loader.class)) {
+                loader.when(() -> Loader.loadPDF(input.toFile())).thenReturn(document);
+
+                new PdfCliApplication(directory).run();
+
+                verify(document).close();
+                assertThat(directory.resolve("output.pdf")).doesNotExist();
+                assertThat(directory.resolve("shuffled_to_split.pdf")).doesNotExist();
+            }
+        }
+    }
+
+    // Encode the original page number in its width so it survives saving and splitting.
+    private void createPdf(String name, int count) throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            for (int i = 1; i <= count; i++) {
+                document.addPage(new PDPage(new PDRectangle(500 + i, 700)));
+            }
+            document.save(directory.resolve(name).toFile());
+        }
+    }
+
+    private void assertPages(String name, int... expected) throws IOException {
+        try (PDDocument document = Loader.loadPDF(directory.resolve(name).toFile())) {
+            assertThat(document.getNumberOfPages()).isEqualTo(expected.length);
+            for (int i = 0; i < expected.length; i++) {
+                assertThat(document.getPage(i).getMediaBox().getWidth())
+                        .as("width of page %d in %s", i + 1, name)
+                        .isEqualTo(500 + expected[i]);
+            }
+        }
+    }
+}

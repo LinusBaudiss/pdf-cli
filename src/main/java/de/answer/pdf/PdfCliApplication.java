@@ -10,11 +10,9 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 
 @SpringBootApplication
@@ -25,6 +23,16 @@ public class PdfCliApplication implements CommandLineRunner {
     private static final String SHUFFLED_TO_SPLIT_PDF = "shuffled_to_split.pdf";
     private static final String TERMINATING_PROGRAM = "terminating program!";
     private static final Logger log = org.slf4j.LoggerFactory.getLogger(PdfCliApplication.class);
+
+    private final Path workingDirectory;
+
+    public PdfCliApplication() {
+        this(Path.of(""));
+    }
+
+    PdfCliApplication(Path workingDirectory) {
+        this.workingDirectory = workingDirectory;
+    }
 
     public static void main(String[] args) {
         log.info("STARTING THE APPLICATION");
@@ -47,11 +55,12 @@ public class PdfCliApplication implements CommandLineRunner {
             outPdf = args[1];
         }
 
-        Path inPdfPath = Paths.get(inPdf);
+        Path inPdfPath = workingDirectory.resolve(inPdf);
+        Path shuffledPdf = workingDirectory.resolve(SHUFFLED_TO_SPLIT_PDF);
         PDDocument document;
         if (Files.exists(inPdfPath)) {
             log.info("loading in-pdf: {}", inPdf);
-            document = Loader.loadPDF(new File(inPdf));
+            document = Loader.loadPDF(inPdfPath.toFile());
         } else {
             log.info("in-pdf does not exist!");
             log.info(TERMINATING_PROGRAM);
@@ -96,13 +105,13 @@ public class PdfCliApplication implements CommandLineRunner {
                 return;
             } else {
                 log.info("number-of-pages-after-shuffle: {}", numberOfPagesAfterShuffle);
-                log.info("saving shuffled pdf with name: {}", SHUFFLED_TO_SPLIT_PDF);
-                document.save(SHUFFLED_TO_SPLIT_PDF);
+                log.info("saving shuffled pdf with name: {}", shuffledPdf);
+                document.save(shuffledPdf.toFile());
                 document.close();
             }
 
-            log.info("loading pdf to split with name {}", SHUFFLED_TO_SPLIT_PDF);
-            PDDocument rDocument = Loader.loadPDF(new File(SHUFFLED_TO_SPLIT_PDF));
+            log.info("loading pdf to split with name {}", shuffledPdf);
+            PDDocument rDocument = Loader.loadPDF(shuffledPdf.toFile());
 
             Splitter splitter = new Splitter();
             splitter.setStartPage(1);
@@ -114,7 +123,7 @@ public class PdfCliApplication implements CommandLineRunner {
 
             for (PDDocument splitDocument : splitDocuments) {
 
-                Path outPdfPath = Paths.get(outPdf);
+                Path outPdfPath = workingDirectory.resolve(outPdf);
                 if (Files.exists(outPdfPath)) {
                     log.info("out-pdf already exists!");
                     log.info("deleting already existing out-pdf with name {}", outPdf);
@@ -122,16 +131,17 @@ public class PdfCliApplication implements CommandLineRunner {
                 }
 
                 log.info("saving splitted pdf with name {}", outPdf);
-                splitDocument.save(outPdf);
+                splitDocument.save(outPdfPath.toFile());
                 splitDocument.close();
             }
 
             rDocument.close();
 
-            log.info("deleting shuffled pdf with name {}", SHUFFLED_TO_SPLIT_PDF);
-            Files.delete(Paths.get(SHUFFLED_TO_SPLIT_PDF));
+            log.info("deleting shuffled pdf with name {}", shuffledPdf);
+            Files.delete(shuffledPdf);
         } else {
             log.info("in-pdf has to few pages: {}", pageCount);
+            document.close();
             log.info(TERMINATING_PROGRAM);
         }
     }
