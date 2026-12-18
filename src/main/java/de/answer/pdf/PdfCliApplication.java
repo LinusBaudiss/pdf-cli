@@ -1,28 +1,20 @@
 package de.answer.pdf;
 
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.multipdf.Splitter;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageTree;
-import org.slf4j.Logger;
-import org.springframework.boot.CommandLineRunner;
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
+import java.util.ArrayList;
 
-@SpringBootApplication
-public class PdfCliApplication implements CommandLineRunner {
+public class PdfCliApplication {
 
     private static final String INPUT_PDF = "input.pdf";
     private static final String OUTPUT_PDF = "output.pdf";
-    private static final String SHUFFLED_TO_SPLIT_PDF = "shuffled_to_split.pdf";
-    private static final String TERMINATING_PROGRAM = "terminating program!";
-    private static final Logger log = org.slf4j.LoggerFactory.getLogger(PdfCliApplication.class);
 
     private final Path workingDirectory;
 
@@ -35,114 +27,89 @@ public class PdfCliApplication implements CommandLineRunner {
     }
 
     public static void main(String[] args) {
-        log.info("STARTING THE APPLICATION");
-        SpringApplication.run(PdfCliApplication.class, args);
-        log.info("APPLICATION FINISHED");
+        try {
+            new PdfCliApplication().run(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+        } catch (java.nio.file.FileAlreadyExistsException e) {
+            System.err.println("Output already exists: " + e.getFile() + ". Use --force to replace it.");
+            System.exit(1);
+        } catch (IOException e) {
+            System.err.println("PDF error: " + e.getMessage());
+            System.exit(1);
+        }
     }
 
-    @Override
     public void run(String... args) throws IOException {
-        for (int i = 0; i < args.length; ++i) {
-            log.info("args[{}]: {}", i, args[i]);
-        }
-
-        String inPdf = INPUT_PDF;
-        String outPdf = OUTPUT_PDF;
-        if (args.length == 1) {
-            inPdf = args[0];
-        } else if (args.length == 2) {
-            inPdf = args[0];
-            outPdf = args[1];
-        }
-
-        Path inPdfPath = workingDirectory.resolve(inPdf);
-        Path shuffledPdf = workingDirectory.resolve(SHUFFLED_TO_SPLIT_PDF);
-        PDDocument document;
-        if (Files.exists(inPdfPath)) {
-            log.info("loading in-pdf: {}", inPdf);
-            document = Loader.loadPDF(inPdfPath.toFile());
-        } else {
-            log.info("in-pdf does not exist!");
-            log.info(TERMINATING_PROGRAM);
-            return;
-        }
-
-        int pageCount = document.getNumberOfPages();
-        log.info("page-count: {}", pageCount);
-        if (pageCount % 2 != 0) {
-            log.info("page-count not dividable by 2");
-            log.info(TERMINATING_PROGRAM);
-            document.close();
-            return;
-        }
-
-
-        PDPageTree pages = document.getDocumentCatalog().getPages();
-        if (pages.getCount() >= 4) {
-            log.info("more than 3 page found - starting to shuffle!");
-            int pageCountDividedByTwo = pageCount / 2;
-            log.info("page-count-divided-by-two: {}", pageCountDividedByTwo);
-            int i = 0;
-            log.info("shuffling pages...");
-            while (i < pageCount) {
-                int stableIndex = i;
-                int moveIndex = stableIndex + pageCountDividedByTwo;
-                PDPage movePage = pages.get(moveIndex);
-                PDPage stablePage = pages.get(stableIndex);
-                pages.insertAfter(movePage, stablePage);
-                i += 2;
-            }
-            log.info("done shuffling!");
-
-            //fail check
-            int numberOfPagesAfterShuffle = document.getNumberOfPages();
-            int expectedNumberOfPagesAfterShuffle = 3 * pageCountDividedByTwo;
-            if (numberOfPagesAfterShuffle != expectedNumberOfPagesAfterShuffle) {
-                log.info("number-of-pages-after-shuffle {} not equal expected-number-of-pages-after-shuffle {}!",
-                        numberOfPagesAfterShuffle, expectedNumberOfPagesAfterShuffle);
-                log.info(TERMINATING_PROGRAM);
-                document.close();
-                return;
+        var paths = new ArrayList<String>();
+        boolean force = false;
+        for (String arg : args) {
+            if ("--force".equals(arg) && !force) {
+                force = true;
+            } else if (arg.startsWith("--") || paths.size() == 2) {
+                throw new IllegalArgumentException("Usage: pdf-cli [--force] [input.pdf [output.pdf]]");
             } else {
-                log.info("number-of-pages-after-shuffle: {}", numberOfPagesAfterShuffle);
-                log.info("saving shuffled pdf with name: {}", shuffledPdf);
-                document.save(shuffledPdf.toFile());
-                document.close();
+                paths.add(arg);
             }
+        }
 
-            log.info("loading pdf to split with name {}", shuffledPdf);
-            PDDocument rDocument = Loader.loadPDF(shuffledPdf.toFile());
-
-            Splitter splitter = new Splitter();
-            splitter.setStartPage(1);
-            splitter.setEndPage(pageCount);
-            splitter.setSplitAtPage(pageCount + 1);
-            log.info("splitting pdf...");
-            List<PDDocument> splitDocuments = splitter.split(rDocument);
-            log.info("done splitting!");
-
-            for (PDDocument splitDocument : splitDocuments) {
-
-                Path outPdfPath = workingDirectory.resolve(outPdf);
-                if (Files.exists(outPdfPath)) {
-                    log.info("out-pdf already exists!");
-                    log.info("deleting already existing out-pdf with name {}", outPdf);
-                    Files.delete(outPdfPath);
-                }
-
-                log.info("saving splitted pdf with name {}", outPdf);
-                splitDocument.save(outPdfPath.toFile());
-                splitDocument.close();
+        String inPdf = paths.isEmpty() ? INPUT_PDF : paths.getFirst();
+        String outPdf = paths.size() < 2 ? OUTPUT_PDF : paths.getLast();
+        Path inPdfPath = workingDirectory.resolve(inPdf);
+        Path output = workingDirectory.resolve(outPdf);
+        if (Files.exists(output) && Files.isSameFile(inPdfPath, output)) {
+            throw new IOException("Input and output must be different files");
+        }
+        if (!Files.exists(inPdfPath)) {
+            System.err.println("Missing input: " + inPdfPath);
+            return;
+        }
+        try (PDDocument document = Loader.loadPDF(inPdfPath.toFile())) {
+            if (document.getNumberOfPages() == 0) {
+                return;
             }
+            interleave(document);
+            save(document, output, force);
+        }
+    }
 
-            rDocument.close();
+    private static void interleave(PDDocument document) {
+        var pages = new ArrayList<PDPage>(document.getNumberOfPages());
+        for (PDPage page : document.getPages()) {
+            // Preserve inherited attributes before changing the page's parent.
+            page.setResources(page.getResources());
+            page.setMediaBox(page.getMediaBox());
+            page.setCropBox(page.getCropBox());
+            page.setRotation(page.getRotation());
+            pages.add(page);
+        }
 
-            log.info("deleting shuffled pdf with name {}", shuffledPdf);
-            Files.delete(shuffledPdf);
-        } else {
-            log.info("in-pdf has to few pages: {}", pageCount);
-            document.close();
-            log.info(TERMINATING_PROGRAM);
+        int middle = (pages.size() + 1) / 2;
+        PDPageTree ordered = new PDPageTree();
+        for (int i = 0; i < middle; i++) {
+            ordered.add(pages.get(i));
+            if (middle + i < pages.size()) {
+                ordered.add(pages.get(middle + i));
+            }
+        }
+        document.getDocumentCatalog().getCOSObject().setItem(COSName.PAGES, ordered);
+    }
+
+    private static void save(PDDocument document, Path output, boolean force) throws IOException {
+        if (!force) {
+            try (var stream = Files.newOutputStream(output, java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                document.save(stream);
+            }
+            return;
+        }
+
+        Path staged = Files.createTempFile(output.toAbsolutePath().getParent(), ".pdf-cli-", ".pdf");
+        try {
+            document.save(staged.toFile());
+            Files.move(staged, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
         }
     }
 }
