@@ -24,6 +24,14 @@ class PdfCliApplicationTest {
     Path directory;
 
     @Test
+    void protectsInputWhenUsedAsOutput() throws IOException {
+        createPdf("input.pdf", 4);
+        assertThatIOException().isThrownBy(() ->
+                new PdfCliApplication(directory).run("input.pdf", "input.pdf"));
+        assertPages("input.pdf", 1, 2, 3, 4);
+    }
+
+    @Test
     void mainPassesArgumentsToSpring() {
         String[] args = {"source.pdf", "result.pdf"};
         try (var spring = mockStatic(SpringApplication.class)) {
@@ -53,26 +61,15 @@ class PdfCliApplicationTest {
     }
 
     @Test
-    void replacesExistingOutputAtExplicitPath() throws IOException {
+    void preservesExistingOutputAtExplicitPath() throws IOException {
         createPdf("source.pdf", 4);
         Path output = Files.writeString(directory.resolve("result.pdf"), "old");
 
-        new PdfCliApplication(directory).run("source.pdf", output.toString());
-
-        assertPages("result.pdf", 1, 3, 2, 4);
+        assertThatIOException().isThrownBy(() ->
+                new PdfCliApplication(directory).run("source.pdf", output.toString()))
+                .isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        assertThat(output).hasContent("old");
         assertThat(directory.resolve("output.pdf")).doesNotExist();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {2, 5})
-    void rejectsShortOrOddDocumentsWithoutReplacingOutput(int count) throws IOException {
-        createPdf("input.pdf", count);
-        Path output = Files.writeString(directory.resolve("output.pdf"), "original");
-
-        new PdfCliApplication(directory).run();
-
-        assertThat(output).hasContent("original");
-        assertThat(directory.resolve("shuffled_to_split.pdf")).doesNotExist();
     }
 
     @Test

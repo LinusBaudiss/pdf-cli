@@ -124,15 +124,10 @@ public class PdfCliApplication implements CommandLineRunner {
             for (PDDocument splitDocument : splitDocuments) {
 
                 Path outPdfPath = workingDirectory.resolve(outPdf);
-                if (Files.exists(outPdfPath)) {
-                    log.info("out-pdf already exists!");
-                    log.info("deleting already existing out-pdf with name {}", outPdf);
-                    Files.delete(outPdfPath);
+                try (splitDocument; var output = Files.newOutputStream(outPdfPath,
+                        java.nio.file.StandardOpenOption.CREATE_NEW)) {
+                    splitDocument.save(output);
                 }
-
-                log.info("saving splitted pdf with name {}", outPdf);
-                splitDocument.save(outPdfPath.toFile());
-                splitDocument.close();
             }
 
             rDocument.close();
