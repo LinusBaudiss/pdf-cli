@@ -24,6 +24,13 @@ class PdfCliApplicationTest {
     Path directory;
 
     @Test
+    void interleavesOddPages() throws IOException {
+        createPdf("input.pdf", 5);
+        new PdfCliApplication(directory).run();
+        assertPages("output.pdf", 1, 4, 2, 5, 3);
+    }
+
+    @Test
     void protectsInputWhenUsedAsOutput() throws IOException {
         createPdf("input.pdf", 4);
         assertThatIOException().isThrownBy(() ->
@@ -118,6 +125,7 @@ class PdfCliApplicationTest {
     }
 
     private void assertPages(String name, int... expected) throws IOException {
+        assertThat(directory.resolve(name)).exists();
         try (PDDocument document = Loader.loadPDF(directory.resolve(name).toFile())) {
             assertThat(document.getNumberOfPages()).isEqualTo(expected.length);
             for (int i = 0; i < expected.length; i++) {

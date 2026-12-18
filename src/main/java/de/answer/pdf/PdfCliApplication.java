@@ -69,14 +69,6 @@ public class PdfCliApplication implements CommandLineRunner {
 
         int pageCount = document.getNumberOfPages();
         log.info("page-count: {}", pageCount);
-        if (pageCount % 2 != 0) {
-            log.info("page-count not dividable by 2");
-            log.info(TERMINATING_PROGRAM);
-            document.close();
-            return;
-        }
-
-
         PDPageTree pages = document.getDocumentCatalog().getPages();
         if (pages.getCount() >= 4) {
             log.info("more than 3 page found - starting to shuffle!");
@@ -84,9 +76,9 @@ public class PdfCliApplication implements CommandLineRunner {
             log.info("page-count-divided-by-two: {}", pageCountDividedByTwo);
             int i = 0;
             log.info("shuffling pages...");
-            while (i < pageCount) {
+            while (i < 2 * pageCountDividedByTwo) {
                 int stableIndex = i;
-                int moveIndex = stableIndex + pageCountDividedByTwo;
+                int moveIndex = stableIndex + pageCount - pageCountDividedByTwo;
                 PDPage movePage = pages.get(moveIndex);
                 PDPage stablePage = pages.get(stableIndex);
                 pages.insertAfter(movePage, stablePage);
@@ -96,7 +88,7 @@ public class PdfCliApplication implements CommandLineRunner {
 
             //fail check
             int numberOfPagesAfterShuffle = document.getNumberOfPages();
-            int expectedNumberOfPagesAfterShuffle = 3 * pageCountDividedByTwo;
+            int expectedNumberOfPagesAfterShuffle = pageCount + pageCountDividedByTwo;
             if (numberOfPagesAfterShuffle != expectedNumberOfPagesAfterShuffle) {
                 log.info("number-of-pages-after-shuffle {} not equal expected-number-of-pages-after-shuffle {}!",
                         numberOfPagesAfterShuffle, expectedNumberOfPagesAfterShuffle);
